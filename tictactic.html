@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Tic Tac Toe</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; color: #fff;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    background: radial-gradient(circle at 20% 20%, #2b1055, #0f0c29 60%, #050414);
+  }
+  h1 { letter-spacing: 6px; text-transform: uppercase; margin: 0 0 8px;
+    background: linear-gradient(90deg, #00f0ff, #ff2fb9);
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  #status { font-size: 20px; margin-bottom: 14px; min-height: 28px; }
+  .controls { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; justify-content: center; }
+  select, .btn {
+    padding: 8px 14px; font-size: 14px; color: #fff; border: 1px solid #fff3;
+    border-radius: 20px; background: rgba(255,255,255,.1); cursor: pointer;
+  }
+  select option { color: #000; }
+  #board { display: grid; grid-template-columns: repeat(3, 100px); gap: 10px; padding: 16px;
+    border-radius: 20px; background: rgba(255,255,255,.06);
+    box-shadow: 0 0 40px rgba(124,58,237,.4); }
+  .cell { width: 100px; height: 100px; font-size: 54px; font-weight: 700; border: none;
+    border-radius: 14px; cursor: pointer; color: #fff; background: rgba(255,255,255,.08);
+    transition: transform .15s, background .2s; }
+  .cell:hover:not(.X):not(.O) { transform: scale(1.06); background: rgba(255,255,255,.18); }
+  .cell.X { color: #00f0ff; text-shadow: 0 0 12px #00f0ff, 0 0 28px #00f0ff; }
+  .cell.O { color: #ff2fb9; text-shadow: 0 0 12px #ff2fb9, 0 0 28px #ff2fb9; }
+  .cell.win { background: rgba(255,255,255,.22); animation: pulse .8s infinite alternate; }
+  @keyframes pulse { to { transform: scale(1.08); } }
+  .restart { margin-top: 20px; padding: 12px 28px; font-size: 16px; color: #fff; cursor: pointer;
+    border: none; border-radius: 30px; letter-spacing: 2px;
+    background: linear-gradient(90deg, #7c3aed, #ff2fb9); box-shadow: 0 0 20px rgba(255,47,185,.5); }
+  #score { margin-top: 16px; display: flex; gap: 24px; opacity: .9; }
+</style>
+</head>
+<body>
+<h1>Tic Tac Toe</h1>
+<div id="status"></div>
+<div class="controls">
+  <select id="mode" onchange="start()">
+    <option value="pvp">2 Players</option>
+    <option value="easy">vs Computer (Easy)</option>
+    <option value="hard">vs Computer (Hard)</option>
+  </select>
+  <button class="btn" id="snd" onclick="toggleSound()">🔊 Sound: On</button>
+  <button class="btn" onclick="resetScore()">Reset Score</button>
+</div>
+<div id="board"></div>
+<div id="score">
+  <span style="color:#00f0ff">X: <b id="sx">0</b></span>
+  <span>Draws: <b id="sd">0</b></span>
+  <span style="color:#ff2fb9">O: <b id="so">0</b></span>
+</div>
+<button class="restart" onclick="start()">New Game</button>
+
+<script>
+const lines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+let score = JSON.parse(localStorage.getItem('ttt_score') || '{"X":0,"O":0,"D":0}');
+let soundOn = true, cells, turn, over, busy;
+const boardEl = document.getElementById('board');
+const statusEl = document.getElementById('status');
+const modeEl = document.getElementById('mode');
+let ctx;
+
+function beep(freq, dur = 0.12) {
+  if (!soundOn) return;
+  ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = freq; o.connect(g); g.connect(ctx.destination);
+  g.gain.setValueAtTime(0.15, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+  o.start(); o.stop(ctx.currentTime + dur);
+}
+function toggleSound() {
+  soundOn = !soundOn;
+  document.getElementById('snd').textContent = soundOn ? '🔊 Sound: On' : '🔇 Sound: Off';
+}
+function resetScore() { score = {X:0,O:0,D:0}; saveScore(); }
+function saveScore() {
+  localStorage.setItem('ttt_score', JSON.stringify(score));
+  sx.textContent = score.X; so.textContent = score.O; sd.textContent = score.D;
+}
+
+function start() {
+  cells = Array(9).fill(''); turn = 'X'; over = false; busy = false;
+  boardEl.innerHTML = '';
+  for (let i = 0; i < 9; i++) {
+    const b = document.createElement('button');
+    b.className = 'cell';
+    b.onclick = () => humanMove(i);
+    boardEl.appendChild(b);
+  }
+  statusEl.textContent = "X's turn";
+  saveScore();
+}
+
+function winnerOf(b) {
+  const l = lines.find(l => b[l[0]] && b[l[0]] === b[l[1]] && b[l[0]] === b[l[2]]);
+  return l ? { p: b[l[0]], l } : null;
+}
+
+function humanMove(i) {
+  if (over || busy || cells[i]) return;
+  place(i);
+  if (!over && modeEl.value !== 'pvp' && turn === 'O') {
+    busy = true;
+    setTimeout(() => { busy = false; if (!over) place(computerPick()); }, 450);
+  }
+}
+
+function place(i) {
+  cells[i] = turn;
+  const btn = boardEl.children[i];
+  btn.textContent = turn; btn.classList.add(turn);
+  beep(turn === 'X' ? 520 : 380);
+  const w = winnerOf(cells);
+  if (w) {
+    w.l.forEach(k => boardEl.children[k].classList.add('win'));
+    statusEl.textContent = turn + ' wins! 🎉';
+    score[turn]++; over = true;
+    beep(880, 0.4);
+  } else if (cells.every(c => c)) {
+    statusEl.textContent = "It's a draw!"; score.D++; over = true;
+  } else {
+    turn = turn === 'X' ? 'O' : 'X';
+    statusEl.textContent = turn + "'s turn";
+  }
+  saveScore();
+}
+
+function computerPick() {
+  const empty = cells.map((c, i) => c ? null : i).filter(i => i !== null);
+  if (modeEl.value === 'easy') return empty[Math.floor(Math.random() * empty.length)];
+  let best = -Infinity, move;
+  for (const i of empty) {
+    cells[i] = 'O';
+    const s = minimax(cells, false);
+    cells[i] = '';
+    if (s > best) { best = s; move = i; }
+  }
+  return move;
+}
+
+function minimax(b, isO) {
+  const w = winnerOf(b);
+  if (w) return w.p === 'O' ? 1 : -1;
+  if (b.every(c => c)) return 0;
+  let best = isO ? -Infinity : Infinity;
+  for (let i = 0; i < 9; i++) {
+    if (b[i]) continue;
+    b[i] = isO ? 'O' : 'X';
+    const s = minimax(b, !isO);
+    b[i] = '';
+    best = isO ? Math.max(best, s) : Math.min(best, s);
+  }
+  return best;
+}
+start();
+</script>
+</body>
+</html>
